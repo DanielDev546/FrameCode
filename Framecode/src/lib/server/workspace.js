@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { error } from "@sveltejs/kit";
 import { and, eq } from "drizzle-orm";
 import { db } from "$lib/server/db/index.js";

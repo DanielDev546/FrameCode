@@ -3,6 +3,7 @@
     import { onMount, onDestroy } from 'svelte'
     import FileExplorer from '$lib/components/ide/FileExplorer.svelte'
     import { EditorState } from '@codemirror/state'
+    
     import {
         EditorView,
         keymap,
@@ -153,6 +154,60 @@ async function preparePreviewFiles() {
             content
         }))
     )
+}
+
+async function navigatePreview(path: string, addToHistory = true) {
+    const html = await makeVanillaPreview(path)
+    if (!html) return
+
+    previewHtml = html
+    previewPagePath = path
+    previewKey++ // forces the iframe to remount
+
+    if (addToHistory) {
+        // Drop any "forward" entries, then push the new page
+        previewHistory = [
+            ...previewHistory.slice(0, previewHistoryIndex + 1),
+            path
+        ]
+        previewHistoryIndex = previewHistory.length - 1
+    }
+}
+
+async function previewBack() {
+    if (previewHistoryIndex <= 0) return
+
+    previewHistoryIndex--
+    await navigatePreview(previewHistory[previewHistoryIndex], false)
+}
+
+async function previewForward() {
+    if (previewHistoryIndex >= previewHistory.length - 1) return
+
+    previewHistoryIndex++
+    await navigatePreview(previewHistory[previewHistoryIndex], false)
+}
+
+async function refreshPreview() {
+    if (!previewPagePath) {
+        runPreview()
+        return
+    }
+
+    await navigatePreview(previewPagePath, false)
+}
+
+function handlePreviewMessage(event: MessageEvent) {
+    if (event.source !== previewFrame?.contentWindow) return
+    if (event.data?.type !== 'FC_PREVIEW_NAVIGATE') return
+
+    // href looks like "/about.html?x=1#top", already resolved against the current page
+    const pathname = String(event.data.href).split(/[?#]/)[0]
+    const target = decodeURIComponent(pathname).replace(/^\/+/, '')
+
+    if (previewResolver?.getPaths().includes(target)) {
+        void navigatePreview(target)
+    }
 }
 
     // ─────────────────────────────────────────────
@@ -1376,6 +1431,10 @@ const content = result.file?.content ?? "";
     // ─────────────────────────────────────────────
 
     onMount(() => {
+
+        window.addEventListener('message', handlePreviewMessage)
+
+return () => window.removeEventListener('message', handlePreviewMessage)
         localStorage.setItem('framecode:lastProjectId', project.id)
 
         termLines = [

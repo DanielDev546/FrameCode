@@ -1,11 +1,12 @@
-import { json, error } from "@sveltejs/kit";
 import { eq } from "drizzle-orm";
 import { db } from "$lib/server/db/index.js";
 import { projectFiles } from "$lib/server/db/schema.js";
 
 import { initializeWorkspace, normalizePath } from "$lib/server/workspace.js";
 
-async function deleteEntry({ request, locals }) {
+import { json, error, type RequestEvent } from "@sveltejs/kit";
+
+async function deleteEntry({ request, locals }: RequestEvent) {
   if (!locals.user) {
     throw error(401, "Unauthorized");
   }

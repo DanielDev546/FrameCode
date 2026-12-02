@@ -25,14 +25,14 @@
     let busy = $state(false)
     let errorMessage = $state('')
 
-    const titles = {
+    const titles: Record<ModalMode, string> = {
         file: 'New File',
         folder: 'New Folder',
         rename: 'Rename',
         delete: 'Delete'
     }
 
-    const descriptions = {
+    const descriptions: Record<ModalMode, string> = {
         file: 'Create a new file in your workspace.',
         folder: 'Create a directory in your workspace.',
         rename: 'Rename this workspace entry.',
@@ -103,11 +103,11 @@
                     class="font-mono text-sm font-semibold
                            text-[var(--fc-text)]"
                 >
-                    {descriptions[mode]}
+                    {titles[mode as ModalMode]}
                 </h2>
 
                 <p class="mt-1 text-xs text-[var(--fc-text-muted)]">
-                    {descriptions[mode]}
+                    {descriptions[mode as ModalMode]}
                 </p>
             </div>
 
@@ -127,10 +127,12 @@
         </div>
 
         <!-- BODY -->
-        <form onsubmit={(event) => {
-            event.preventDefault()
-            submit()
-        }}>
+        <form
+            onsubmit={(event) => {
+                event.preventDefault()
+                submit()
+            }}
+        >
             <div class="p-5 space-y-4">
 
                 {#if mode === 'delete'}
@@ -172,7 +174,6 @@
                         <input
                             id="explorer-name"
                             bind:value={name}
-                            autofocus
                             placeholder={mode === 'folder'
                                 ? 'components'
                                 : mode === 'file'

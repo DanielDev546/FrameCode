@@ -570,10 +570,7 @@ async function submitInlineCreate() {
     </div>
 
     {#if inlineError}
-        <p
-    class="inline-create-error"
-    style={`--depth:${depth + 1}`}
->
+       <p class="inline-create-error" style="--depth:0">
     {inlineError}
 </p>
     {/if}

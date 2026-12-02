@@ -132,6 +132,10 @@ export const projects = pgTable(
 
     deployUrl: text("deploy_url"),
 
+    sandboxId: text("sandbox_id"),
+
+    previewUrl: text("preview_url"),
+
     status: text("status", {
       enum: ["draft", "dev", "live", "paused"],
     })

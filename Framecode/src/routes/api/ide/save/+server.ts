@@ -96,12 +96,13 @@ export async function POST({ request, locals }) {
   } catch (err) {
     console.error("[IDE SAVE]", err);
 
-    if (err?.status) throw err;
+    // SvelteKit's error()/redirect() objects carry a status; rethrow them
+    if (typeof err === "object" && err !== null && "status" in err) throw err;
 
     return json(
       {
         message: "Failed to save file",
-        error: err.message,
+        error: err instanceof Error ? err.message : String(err),
       },
       { status: 500 },
     );
