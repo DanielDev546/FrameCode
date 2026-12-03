@@ -51,6 +51,7 @@
     "codemirror": "^6.0.2",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
+    "e2b": "^2.67.1",
     "jsonwebtoken": "^9.0.3",
     "monaco-editor": "^0.55.1",
     "resend": "^6.22.0",

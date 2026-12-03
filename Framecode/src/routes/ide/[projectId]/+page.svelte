@@ -659,20 +659,48 @@ async function deleteEntry(path: string) {
         return null
     }
 
-    function collectCss() {
-        return previewFiles()
-            .filter(({ path }) => /\.(css|scss)$/.test(path))
-            .map(({ content }) => content)
-            .join('\n')
-    }
+    
+function collectCss() {
+    return previewFiles()
+        .filter(({ path }) => /\.(css)$/i.test(path))
+        .map(({ content }) => content)
+        .join('\n');
+}
 
-    function stripModuleSyntax(source: string) {
-        return source
-            .replace(/^\s*import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
-            .replace(/^\s*import\s+['"][^'"]+['"];?\s*$/gm, '')
-            .replace(/^\s*aexport\s+default\s+/gm, '')
-            .replace(/^\s*export\s+(?=(const|let|var|function|class)\b)/gm, '')
-    }
+  
+function stripModuleSyntax(source) {
+    return source
+        // Remove React imports (React is already provided globally).
+        .replace(
+            /^\s*import\s+.*?\s+from\s+['"]react['"];?\s*$/gm,
+            ''
+        )
+
+        // Remove CSS imports (CSS is collected separately).
+        .replace(
+            /^\s*import\s+['"][^'"]+\.(?:css|scss)['"];?\s*$/gm,
+            ''
+        )
+
+        // Remove default export keyword from declarations.
+        .replace(
+            /^\s*export\s+default\s+(?=(?:function|class)\b)/gm,
+            ''
+        )
+
+        // Remove export keyword from named declarations.
+        .replace(
+            /^\s*export\s+(?=(?:const|let|var|function|class)\b)/gm,
+            ''
+        )
+
+        // Remove standalone export lists.
+        .replace(
+            /^\s*export\s*\{[^}]*\};?\s*$/gm,
+            ''
+        );
+}
+
 
 
 
@@ -865,10 +893,79 @@ ${closingScriptTag}
     return html
 }
 
+function buildPreviewScript(files: Record<string, string>) {
+  const modules = Object.entries(files)
+    .filter(([path]) => /\.(tsx?|jsx?)$/.test(path))
+    .map(([path, code]) => {
+      // Strip ES imports/exports or transform with Babel's transform-modules-commonjs plugin
+      const transformed = Babel.transform(code, {
+        filename: path,
+        presets: ['react', 'typescript'],
+        plugins: ['transform-modules-commonjs'],
+      }).code;
+
+      return `"${path}": function(require, module, exports) {\n${transformed}\n}`;
+    })
+    .join(',\n');
+
+  return `
+    const __modules = { ${modules} };
+    const __cache = {};
+    function __require(id) {
+      if (id === 'react') return window.React;
+      if (id === 'react-dom/client') return window.ReactDOM;
+      // Normalize relative imports like './App' -> 'src/App.tsx'
+      const resolved = resolvePath(id); 
+      if (__cache[resolved]) return __cache[resolved].exports;
+      const module = { exports: {} };
+      __cache[resolved] = module;
+      __modules[resolved](__require, module, module.exports);
+      return module.exports;
+    }
+    __require('src/main.tsx');
+  `;
+}
 
 
-    function makeReactPreview() {
-        const files = previewFiles().filter(({ path }) => /\.(jsx|tsx|js|ts)$/.test(path))
+
+function makeReactPreview() {
+    const files = previewFiles().filter(({ path }) => {
+        const normalizedPath = path.replace(/\\/g, '/');
+        const fileName = normalizedPath.split('/').pop() ?? '';
+
+        // Only include supported React source files.
+        if (!/\.(jsx|tsx|js|ts)$/i.test(normalizedPath)) {
+            return false;
+        }
+
+        // Exclude TypeScript declaration files.
+        if (/\.d\.ts$/i.test(fileName)) {
+            return false;
+        }
+
+        // Exclude configuration and tooling files.
+        const excludedFiles = [
+            /^vite\.config\./i,
+            /^svelte\.config\./i,
+            /^tailwind\.config\./i,
+            /^postcss\.config\./i,
+            /^eslint\.config\./i,
+            /^prettier\.config\./i,
+        ];
+
+        if (excludedFiles.some(pattern => pattern.test(fileName))) {
+            return false;
+        }
+
+        // Never compile dependencies.
+        if (normalizedPath.includes('node_modules/')) {
+            return false;
+        }
+
+        return true;
+    });
+
+    // Keep the rest of your existing function below this point.
 
         if (!files.length) return ''
 
