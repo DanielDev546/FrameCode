@@ -185,6 +185,10 @@
             >
               <option>SvelteKit</option>
               <option>React</option>
+              <option>Solid</option>
+              <option>Angular</option>
+              <option>Qwik</option>
+              <option>Leptos</option>
               <option>Next.js</option>
               <option>Vue</option>
               <option>Astro</option>
