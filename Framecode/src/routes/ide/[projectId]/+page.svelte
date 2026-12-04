@@ -252,6 +252,7 @@ function handleDividerKeydown(event: KeyboardEvent) {
     }
 }
 
+let sandboxPreviewUrl = $state('');
     let previewHtml = $state('')
     let previewKey = $state(0)
 
@@ -1194,9 +1195,30 @@ createApp(__component).mount('#app');
         ]
     }
 
-    function runPreview() {
-        void updatePreview()
+async function runPreview() {
+    const fw = project.framework?.toLowerCase() ?? '';
+
+    if (fw.includes('html') || fw.includes('css')) {
+        void updatePreview();
+        return;
     }
+
+    try {
+        const res = await fetch(`/api/projects/${project.id}/run`, {
+            method: 'POST',
+        });
+        const result = await res.json();
+
+        if (!res.ok) {
+            console.error('[RUN]', result);
+            return;
+        }
+
+        sandboxPreviewUrl = result.previewUrl;
+    } catch (err) {
+        console.error('[RUN]', err);
+    }
+}
 
     // ─────────────────────────────────────────────
     // AUTOSAVE
@@ -1964,21 +1986,27 @@ return () => window.removeEventListener('message', handlePreviewMessage)
             ? '0 0 0px'
             : '1 1 0%'}
 >
-    {#if previewHtml}
-        {#key previewKey}
-            <iframe
-    bind:this={previewFrame}
-    title="FrameCode Preview"
-    srcdoc={previewHtml}
-    class="w-full h-full bg-white border-0"
-    sandbox="allow-scripts allow-forms allow-modals allow-popups"
-></iframe>
-        {/key}
-    {:else}
-        <p class="font-mono text-[11px] text-[var(--fc-text-muted)]">
-            Click ▶ Run to see your preview
-        </p>
-    {/if}
+    {#if sandboxPreviewUrl}
+    <iframe
+        title="FrameCode Preview"
+        src={sandboxPreviewUrl}
+        class="w-full h-full bg-white border-0"
+    ></iframe>
+{:else if previewHtml}
+    {#key previewKey}
+        <iframe
+            bind:this={previewFrame}
+            title="FrameCode Preview"
+            srcdoc={previewHtml}
+            class="w-full h-full bg-white border-0"
+            sandbox="allow-scripts allow-forms allow-modals allow-popups"
+        ></iframe>
+    {/key}
+{:else}
+    <p class="font-mono text-[11px] text-[var(--fc-text-muted)]">
+        Click ▶ Run to see your preview
+    </p>
+{/if}
     <div class="flex items-center gap-1">
     <button
         type="button"
