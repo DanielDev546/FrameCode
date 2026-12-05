@@ -1,4 +1,11 @@
-import { BrowserWindow, ApplicationMenu } from "electrobun/main";
+import {
+  BrowserWindow,
+  BrowserView,
+  ApplicationMenu,
+  Utils,
+  type RPCSchema,
+} from "electrobun/main";
+
 import { spawn, type Subprocess } from "bun";
 
 const isDev = process.env.NODE_ENV !== "production";
@@ -8,10 +15,43 @@ const SVELTEKIT_URL = "http://127.0.0.1:5173";
 let mainWindow: BrowserWindow | null = null;
 let svelteProcess: Subprocess | null = null;
 
+type FolderPickerRPC = {
+  bun: RPCSchema<{
+    requests: {
+      openFolderPicker: {
+        params: {};
+        response: string | null;
+      };
+    };
+    messages: {};
+  }>;
+
+  webview: RPCSchema<{
+    requests: {};
+    messages: {};
+  }>;
+};
+
+const mainRPC = BrowserView.defineRPC<FolderPickerRPC>({
+  handlers: {
+    requests: {
+      openFolderPicker: async () => {
+        const folders = await Utils.openFileDialog({
+          canChooseFiles: false,
+          canChooseDirectory: true,
+          allowsMultipleSelection: false,
+        });
+
+        return folders[0] ?? null;
+      },
+    },
+
+    messages: {},
+  },
+});
+
 async function startSvelteKit() {
-  if (!isDev) {
-    return;
-  }
+  if (!isDev) return;
 
   svelteProcess = spawn({
     cmd: ["bun", "run", "dev", "--", "--host", "127.0.0.1", "--port", "5173"],
@@ -62,6 +102,9 @@ async function createWindow() {
   mainWindow = new BrowserWindow({
     title: "FrameCode",
     url: isDev ? SVELTEKIT_URL : "views://mainview/index.html",
+
+    rpc: mainRPC,
+
     frame: {
       width: 1440,
       height: 900,
