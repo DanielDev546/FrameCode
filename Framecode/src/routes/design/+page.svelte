@@ -75,8 +75,8 @@
             <header class="mb-10 text-center sm:mb-12">
                 <div class="flex flex-col items-center justify-center">
                     <img
-                        src="/favicon.svg"
-                        class="mb-5 h-28 w-36 rounded-lg object-contain sm:h-30 sm:w-40"
+                        src="/FC.png"
+                        class="mb-5 h-25 w-10 `rounded-lg object-contain sm:h-30 sm:w-30"
                         alt="FrameCode Logo"
                     />
 
@@ -112,7 +112,7 @@
 
                 <textarea
                     bind:value={promptText}
-                    rows="3"
+                    rows="1"
                     placeholder="Describe the interface you want to create..."
                     aria-label="Describe the interface you want to create"
                     class="

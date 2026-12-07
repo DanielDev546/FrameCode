@@ -76,11 +76,22 @@
 		goto('/github/repos');
 	}
 
-	function openFolderPicker() {
-		// Temporary placeholder.
-		// Step 2 will replace this with Electrobun's native folder dialog.
-		console.info('Native folder picker will be connected in Step 2.');
-	}
+	
+async function openFolderPicker() {
+  try {
+    const folderPath = await electrobun.rpc.request.openFolderPicker({});
+
+    if (!folderPath) return;
+
+    console.log("Selected folder:", folderPath);
+
+    alert(`Selected project folder:\n${folderPath}`);
+  } catch (error) {
+    console.error("Folder picker failed:", error);
+    alert("Could not open the selected folder.");
+  }
+}
+
 
 	function handleKeydown(event: KeyboardEvent) {
 		const modifier = event.ctrlKey || event.metaKey;
@@ -99,6 +110,36 @@
 				break;
 		}
 	}
+
+	
+import { Electroview, type RPCSchema } from "electrobun/view";
+
+type FolderPickerRPC = {
+  bun: RPCSchema<{
+    requests: {
+      openFolderPicker: {
+        params: {};
+        response: string | null;
+      };
+    };
+    messages: {};
+  }>;
+
+  webview: RPCSchema<{
+    requests: {};
+    messages: {};
+  }>;
+};
+
+const rpc = Electroview.defineRPC<FolderPickerRPC>({
+  handlers: {
+    requests: {},
+    messages: {},
+  },
+});
+
+const electrobun = new Electroview({ rpc });
+
 </script>
 
 
