@@ -7,12 +7,27 @@ import {
 } from "electrobun/main";
 
 import { spawn, type Subprocess } from "bun";
-import { readdir, readFile, writeFile, realpath, stat } from "node:fs/promises";
+import {
+  readdir,
+  readFile,
+  writeFile,
+  realpath,
+  lstat,
+} from "node:fs/promises";
 import path from "node:path";
 
 const isDev = process.env.NODE_ENV !== "production";
 const SVELTEKIT_URL = "http://127.0.0.1:5173";
+const DESKTOP_WELCOME_URL = `${SVELTEKIT_URL}/desktop/welcome`;
 const MAX_FILE_SIZE = 2 * 1024 * 1024;
+
+const IGNORED_DIRECTORIES = new Set([
+  "node_modules",
+  ".git",
+  ".svelte-kit",
+  "dist",
+  "build",
+]);
 
 let mainWindow: BrowserWindow | null = null;
 let svelteProcess: Subprocess | null = null;
@@ -111,7 +126,14 @@ const mainRPC = BrowserView.defineRPC<FolderPickerRPC>({
 
         if (!selectedFolder) return null;
 
-        activeWorkspaceRoot = await realpath(selectedFolder);
+        const resolvedFolder = await realpath(selectedFolder);
+        const metadata = await lstat(resolvedFolder);
+
+        if (!metadata.isDirectory()) {
+          throw new Error("Selected workspace is not a directory.");
+        }
+
+        activeWorkspaceRoot = resolvedFolder;
 
         console.log("Workspace opened:", activeWorkspaceRoot);
 
@@ -120,6 +142,13 @@ const mainRPC = BrowserView.defineRPC<FolderPickerRPC>({
 
       readDirectory: async ({ relativePath = "" }) => {
         const directoryPath = await resolveWorkspacePath(relativePath);
+
+        const directoryMetadata = await lstat(directoryPath);
+
+        if (!directoryMetadata.isDirectory()) {
+          throw new Error("Selected path is not a directory.");
+        }
+
         const entries = await readdir(directoryPath, {
           withFileTypes: true,
         });
@@ -127,13 +156,20 @@ const mainRPC = BrowserView.defineRPC<FolderPickerRPC>({
         const result: WorkspaceEntry[] = [];
 
         for (const entry of entries) {
-          // Ignore symbolic links to prevent escaping the workspace.
           if (entry.isSymbolicLink()) continue;
 
-          if (!entry.isDirectory() && !entry.isFile()) continue;
+          if (entry.isDirectory() && IGNORED_DIRECTORIES.has(entry.name)) {
+            continue;
+          }
+
+          if (!entry.isDirectory() && !entry.isFile()) {
+            continue;
+          }
 
           const entryPath = path.join(directoryPath, entry.name);
-          const metadata = await stat(entryPath);
+          const metadata = await lstat(entryPath);
+
+          if (metadata.isSymbolicLink()) continue;
 
           result.push({
             name: entry.name,
@@ -155,7 +191,8 @@ const mainRPC = BrowserView.defineRPC<FolderPickerRPC>({
 
       readFile: async ({ relativePath }) => {
         const filePath = await resolveWorkspacePath(relativePath);
-        const metadata = await stat(filePath);
+
+        const metadata = await lstat(filePath);
 
         if (!metadata.isFile()) {
           throw new Error("The selected path is not a file.");
@@ -170,10 +207,15 @@ const mainRPC = BrowserView.defineRPC<FolderPickerRPC>({
 
       writeFile: async ({ relativePath, content }) => {
         const filePath = await resolveWorkspacePath(relativePath);
-        const metadata = await stat(filePath);
+
+        const metadata = await lstat(filePath);
 
         if (!metadata.isFile()) {
           throw new Error("The selected path is not a file.");
+        }
+
+        if (Buffer.byteLength(content, "utf8") > MAX_FILE_SIZE) {
+          throw new Error("File exceeds the 2 MB editor limit.");
         }
 
         await writeFile(filePath, content, "utf8");
@@ -237,7 +279,7 @@ async function createWindow() {
 
   mainWindow = new BrowserWindow({
     title: "FrameCode",
-    url: isDev ? SVELTEKIT_URL : "views://mainview/index.html",
+    url: isDev ? DESKTOP_WELCOME_URL : "views://mainview/index.html",
     rpc: mainRPC,
 
     frame: {

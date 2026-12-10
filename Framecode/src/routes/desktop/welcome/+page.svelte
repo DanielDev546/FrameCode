@@ -1,146 +1,197 @@
 
 <script lang="ts">
-	import { goto } from '$app/navigation';
+  import { goto } from '$app/navigation';
+  import { onMount } from 'svelte';
+  import { Electroview, type RPCSchema } from 'electrobun/view';
 
-	type Project = {
-		id: string;
-		name: string;
-		path: string;
-		stack: string;
-		lastOpened: string;
-		icon: string;
-		color: string;
-	};
+  type Project = {
+    id: string;
+    name: string;
+    path: string;
+    stack: string;
+    lastOpened: string;
+    icon: string;
+    color: string;
+  };
 
-	let search = $state('');
+  type WorkspaceEntry = {
+    name: string;
+    relativePath: string;
+    type: 'file' | 'directory';
+    size: number;
+    modifiedAt: number;
+  };
 
-	// Temporary sample data. We'll replace this with persisted
-	// projects when we reach Step 4.
-	let projects = $state<Project[]>([
-		{
-			id: 'framecode',
-			name: 'FrameCode',
-			path: '~/Projects/FrameCode',
-			stack: 'SvelteKit',
-			lastOpened: 'Opened just now',
-			icon: 'F',
-			color: 'green'
-		},
-		{
-			id: 'sniff',
-			name: 'Sniff',
-			path: '~/Projects/Sniff',
-			stack: 'TypeScript',
-			lastOpened: 'Opened yesterday',
-			icon: 'S',
-			color: 'blue'
-		},
-		{
-			id: 'draftly',
-			name: 'Draftly',
-			path: '~/Projects/Draftly',
-			stack: 'SvelteKit',
-			lastOpened: 'Opened 2 days ago',
-			icon: 'D',
-			color: 'purple'
-		}
-	]);
+  type FolderPickerRPC = {
+    bun: RPCSchema<{
+      requests: {
+        openFolderPicker: {
+          params: {};
+          response: string | null;
+        };
 
-	let filteredProjects = $derived(
-		projects.filter((project) =>
-			project.name.toLowerCase().includes(search.toLowerCase())
-		)
-	);
+        readDirectory: {
+          params: { relativePath?: string };
+          response: WorkspaceEntry[];
+        };
 
-	let greeting = $derived.by(() => {
-		const hour = new Date().getHours();
+        readFile: {
+          params: { relativePath: string };
+          response: string;
+        };
 
-		if (hour < 12) return 'Good morning';
-		if (hour < 18) return 'Good afternoon';
-		return 'Good evening';
-	});
-
-	function openProject(project: Project) {
-		goto(`/ide/${project.id}`);
-	}
-
-	function createProject() {
-		goto('/dashboard/project');
-	}
-
-	function browseTemplates() {
-		goto('/templates');
-	}
-
-	function importFromGithub() {
-		goto('/github/repos');
-	}
-
-	
-async function openFolderPicker() {
-  try {
-    const folderPath = await electrobun.rpc.request.openFolderPicker({});
-
-    if (!folderPath) return;
-
-    console.log("Selected folder:", folderPath);
-
-    alert(`Selected project folder:\n${folderPath}`);
-  } catch (error) {
-    console.error("Folder picker failed:", error);
-    alert("Could not open the selected folder.");
-  }
-}
-
-
-	function handleKeydown(event: KeyboardEvent) {
-		const modifier = event.ctrlKey || event.metaKey;
-
-		if (!modifier) return;
-
-		switch (event.key.toLowerCase()) {
-			case 'o':
-				event.preventDefault();
-				openFolderPicker();
-				break;
-
-			case 'k':
-				event.preventDefault();
-				document.getElementById('project-search')?.focus();
-				break;
-		}
-	}
-
-	
-import { Electroview, type RPCSchema } from "electrobun/view";
-
-type FolderPickerRPC = {
-  bun: RPCSchema<{
-    requests: {
-      openFolderPicker: {
-        params: {};
-        response: string | null;
+        writeFile: {
+          params: {
+            relativePath: string;
+            content: string;
+          };
+          response: boolean;
+        };
       };
-    };
-    messages: {};
-  }>;
+      messages: {};
+    }>;
 
-  webview: RPCSchema<{
-    requests: {};
-    messages: {};
-  }>;
-};
+    webview: RPCSchema<{
+      requests: {};
+      messages: {};
+    }>;
+  };
 
-const rpc = Electroview.defineRPC<FolderPickerRPC>({
-  handlers: {
-    requests: {},
-    messages: {},
-  },
-});
+  let search = $state('');
 
-const electrobun = new Electroview({ rpc });
+  let projects = $state<Project[]>([
+    {
+      id: 'framecode',
+      name: 'FrameCode',
+      path: '~/Projects/FrameCode',
+      stack: 'SvelteKit',
+      lastOpened: 'Opened just now',
+      icon: 'F',
+      color: 'green'
+    },
+    {
+      id: 'sniff',
+      name: 'Sniff',
+      path: '~/Projects/Sniff',
+      stack: 'TypeScript',
+      lastOpened: 'Opened yesterday',
+      icon: 'S',
+      color: 'blue'
+    },
+    {
+      id: 'draftly',
+      name: 'Draftly',
+      path: '~/Projects/Draftly',
+      stack: 'SvelteKit',
+      lastOpened: 'Opened 2 days ago',
+      icon: 'D',
+      color: 'purple'
+    }
+  ]);
 
+  let filteredProjects = $derived(
+    projects.filter((project) =>
+      project.name.toLowerCase().includes(search.toLowerCase())
+    )
+  );
+
+  let greeting = $derived.by(() => {
+    const hour = new Date().getHours();
+
+    if (hour < 12) return 'Good morning';
+    if (hour < 18) return 'Good afternoon';
+    return 'Good evening';
+  });
+
+  const rpc = Electroview.defineRPC<FolderPickerRPC>({
+    handlers: {
+      requests: {},
+      messages: {},
+    },
+  });
+
+  function createElectrobun() {
+    return new Electroview({ rpc });
+  }
+
+  let electrobun: ReturnType<typeof createElectrobun> | null = null;
+
+  let selectedFolder = $state<string | null>(null);
+  let workspaceEntries = $state<WorkspaceEntry[]>([]);
+  let folderPickerBusy = $state(false);
+  let folderPickerError = $state('');
+
+  onMount(() => {
+    electrobun = createElectrobun();
+  });
+
+  function openProject(project: Project) {
+    goto(`/ide/${project.id}`);
+  }
+
+  function createProject() {
+    goto('/dashboard/project');
+  }
+
+  function browseTemplates() {
+    goto('/templates');
+  }
+
+  function importFromGithub() {
+    goto('/github/repos');
+  }
+
+  async function openFolderPicker() {
+    if (!electrobun || folderPickerBusy) return;
+
+    folderPickerBusy = true;
+    folderPickerError = '';
+
+    try {
+      const folderPath =
+        await electrobun.rpc.request.openFolderPicker({});
+
+      if (!folderPath) return;
+
+      selectedFolder = folderPath;
+
+      workspaceEntries =
+        await electrobun.rpc.request.readDirectory({
+          relativePath: '',
+        });
+
+      console.log('Workspace opened:', folderPath);
+      console.log('Workspace entries:', workspaceEntries);
+    } catch (error) {
+      console.error('Workspace opening failed:', error);
+      folderPickerError =
+        error instanceof Error
+          ? error.message
+          : 'Could not open the selected workspace.';
+    } finally {
+      folderPickerBusy = false;
+    }
+  }
+
+  function handleKeydown(event: KeyboardEvent) {
+    const modifier = event.ctrlKey || event.metaKey;
+
+    if (!modifier) return;
+
+    switch (event.key.toLowerCase()) {
+      case 'o':
+        event.preventDefault();
+        openFolderPicker();
+        break;
+
+      case 'k':
+        event.preventDefault();
+        document.getElementById('project-search')?.focus();
+        break;
+    }
+  }
 </script>
+
 
 
 <svelte:window onkeydown={handleKeydown} />
@@ -332,10 +383,12 @@ const electrobun = new Electroview({ rpc });
 </section>
 
 
-<!-- LOCAL PROJECT -->
+
 <button
     class="local-project"
     onclick={openFolderPicker}
+    disabled={folderPickerBusy}
+    aria-busy={folderPickerBusy}
 >
     <div class="local-project-icon">
         <svg viewBox="0 0 24 24" fill="none"
@@ -347,8 +400,14 @@ const electrobun = new Electroview({ rpc });
 
     <div class="local-project-content">
         <span class="local-eyebrow">EXISTING WORKSPACE</span>
-        <h3>Open project folder</h3>
-        <p>Continue working on a project stored on your computer.</p>
+        <h3>
+            {folderPickerBusy
+                ? 'Opening folder...'
+                : 'Open project folder'}
+        </h3>
+        <p>
+            {selectedFolder ?? 'Continue working on a project stored on your computer.'}
+        </p>
     </div>
 
     <div class="local-project-shortcut">
@@ -358,6 +417,18 @@ const electrobun = new Electroview({ rpc });
 
     <span class="action-arrow">↗</span>
 </button>
+
+{#if folderPickerError}
+  <p class="folder-error">{folderPickerError}</p>
+{/if}
+
+{#if selectedFolder}
+  <div class="workspace-summary">
+    <span>{workspaceEntries.length} items found in workspace</span>
+  </div>
+{/if}
+
+
 
 			<!-- OPEN LOCAL PROJECT -->
 			
@@ -456,6 +527,23 @@ const electrobun = new Electroview({ rpc });
 </div>
 
 <style>
+    
+.workspace-summary {
+  margin-top: 10px;
+  color: #8998a8;
+  font-size: 11px;
+}
+
+    .local-project:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+.folder-error {
+    color: #ff7777;
+    font-size: 12px;
+    margin-top: 8px;
+}
 	:global(*) {
 		box-sizing: border-box;
 	}
