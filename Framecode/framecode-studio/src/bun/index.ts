@@ -7,13 +7,24 @@ import {
 } from "electrobun/main";
 
 import { spawn, type Subprocess } from "bun";
+import { readdir, readFile, writeFile, realpath, stat } from "node:fs/promises";
+import path from "node:path";
 
 const isDev = process.env.NODE_ENV !== "production";
-
 const SVELTEKIT_URL = "http://127.0.0.1:5173";
+const MAX_FILE_SIZE = 2 * 1024 * 1024;
 
 let mainWindow: BrowserWindow | null = null;
 let svelteProcess: Subprocess | null = null;
+let activeWorkspaceRoot: string | null = null;
+
+type WorkspaceEntry = {
+  name: string;
+  relativePath: string;
+  type: "file" | "directory";
+  size: number;
+  modifiedAt: number;
+};
 
 type FolderPickerRPC = {
   bun: RPCSchema<{
@@ -21,6 +32,24 @@ type FolderPickerRPC = {
       openFolderPicker: {
         params: {};
         response: string | null;
+      };
+
+      readDirectory: {
+        params: { relativePath?: string };
+        response: WorkspaceEntry[];
+      };
+
+      readFile: {
+        params: { relativePath: string };
+        response: string;
+      };
+
+      writeFile: {
+        params: {
+          relativePath: string;
+          content: string;
+        };
+        response: boolean;
       };
     };
     messages: {};
@@ -32,6 +61,42 @@ type FolderPickerRPC = {
   }>;
 };
 
+function assertInsideWorkspace(targetPath: string) {
+  if (!activeWorkspaceRoot) {
+    throw new Error("No workspace is currently open.");
+  }
+
+  const relative = path.relative(activeWorkspaceRoot, targetPath);
+
+  if (
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error("Access outside the active workspace is not allowed.");
+  }
+}
+
+async function resolveWorkspacePath(relativePath = "") {
+  if (!activeWorkspaceRoot) {
+    throw new Error("Open a project folder first.");
+  }
+
+  if (path.isAbsolute(relativePath) || relativePath.includes("\0")) {
+    throw new Error("Invalid workspace path.");
+  }
+
+  const targetPath = path.resolve(activeWorkspaceRoot, relativePath);
+
+  assertInsideWorkspace(targetPath);
+
+  const resolvedPath = await realpath(targetPath);
+
+  assertInsideWorkspace(resolvedPath);
+
+  return resolvedPath;
+}
+
 const mainRPC = BrowserView.defineRPC<FolderPickerRPC>({
   handlers: {
     requests: {
@@ -42,7 +107,78 @@ const mainRPC = BrowserView.defineRPC<FolderPickerRPC>({
           allowsMultipleSelection: false,
         });
 
-        return folders[0] ?? null;
+        const selectedFolder = folders[0];
+
+        if (!selectedFolder) return null;
+
+        activeWorkspaceRoot = await realpath(selectedFolder);
+
+        console.log("Workspace opened:", activeWorkspaceRoot);
+
+        return activeWorkspaceRoot;
+      },
+
+      readDirectory: async ({ relativePath = "" }) => {
+        const directoryPath = await resolveWorkspacePath(relativePath);
+        const entries = await readdir(directoryPath, {
+          withFileTypes: true,
+        });
+
+        const result: WorkspaceEntry[] = [];
+
+        for (const entry of entries) {
+          // Ignore symbolic links to prevent escaping the workspace.
+          if (entry.isSymbolicLink()) continue;
+
+          if (!entry.isDirectory() && !entry.isFile()) continue;
+
+          const entryPath = path.join(directoryPath, entry.name);
+          const metadata = await stat(entryPath);
+
+          result.push({
+            name: entry.name,
+            relativePath: path.relative(activeWorkspaceRoot!, entryPath),
+            type: entry.isDirectory() ? "directory" : "file",
+            size: metadata.size,
+            modifiedAt: metadata.mtimeMs,
+          });
+        }
+
+        return result.sort((a, b) => {
+          if (a.type !== b.type) {
+            return a.type === "directory" ? -1 : 1;
+          }
+
+          return a.name.localeCompare(b.name);
+        });
+      },
+
+      readFile: async ({ relativePath }) => {
+        const filePath = await resolveWorkspacePath(relativePath);
+        const metadata = await stat(filePath);
+
+        if (!metadata.isFile()) {
+          throw new Error("The selected path is not a file.");
+        }
+
+        if (metadata.size > MAX_FILE_SIZE) {
+          throw new Error("File exceeds the 2 MB editor limit.");
+        }
+
+        return readFile(filePath, "utf8");
+      },
+
+      writeFile: async ({ relativePath, content }) => {
+        const filePath = await resolveWorkspacePath(relativePath);
+        const metadata = await stat(filePath);
+
+        if (!metadata.isFile()) {
+          throw new Error("The selected path is not a file.");
+        }
+
+        await writeFile(filePath, content, "utf8");
+
+        return true;
       },
     },
 
@@ -102,7 +238,6 @@ async function createWindow() {
   mainWindow = new BrowserWindow({
     title: "FrameCode",
     url: isDev ? SVELTEKIT_URL : "views://mainview/index.html",
-
     rpc: mainRPC,
 
     frame: {
